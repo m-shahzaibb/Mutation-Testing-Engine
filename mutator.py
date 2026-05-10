@@ -38,8 +38,8 @@ def find_mutations(source_code: str) -> list[dict]:
         tokens = tokenize.generate_tokens(io.StringIO(source_code).readline)
 
         for tok_type, tok_string, (srow, scol), (erow, ecol), line in tokens:
-            # Skip encoding/endmarker tokens
-            if tok_type in (token.ENCODING, token.ENDMARKER):
+            # Skip endmarker token
+            if tok_type == token.ENDMARKER:
                 continue
 
             # Check for AOR (Arithmetic Operator Replacement)
@@ -104,23 +104,22 @@ def find_mutations(source_code: str) -> list[dict]:
 
 def _is_valid_decimal_int(tok_string: str) -> bool:
     """
-    Check if tok_string is a valid decimal integer literal.
-    Return False for floats, hex, octal, binary, scientific, complex.
+    Return True only for decimal integer literals.
+    Reject floats, hex, octal, binary, scientific notation, complex.
     """
-    # Reject if contains '.' (float), 'e'/'E' (scientific), 'j'/'J' (complex)
-    if "." in tok_string or "e" in tok_string.lower() or "j" in tok_string.lower():
+    # Reject floats/scientific/complex
+    if any(ch in tok_string.lower() for ch in [".", "e", "j"]):
         return False
 
-    # Reject if starts with '0x', '0o', '0b' (hex, octal, binary)
-    if tok_string.startswith(("0x", "0X", "0o", "0O", "0b", "0B")):
+    # Reject non-decimal prefixes
+    if tok_string.startswith(("0x", "0X", "0b", "0B", "0o", "0O")):
         return False
 
-    # Try to parse as integer (allowing underscores)
-    try:
-        int(tok_string.replace("_", ""))
-        return True
-    except ValueError:
-        return False
+    # Remove underscores
+    cleaned = tok_string.replace("_", "")
+
+    # Decimal integers only
+    return cleaned.isdigit()
 
 
 def apply_mutation(source_code: str, line: int, col: int, replacement: str) -> str:
@@ -146,12 +145,12 @@ def apply_mutation(source_code: str, line: int, col: int, replacement: str) -> s
 
     tok_type, tok_string, (srow, scol), (erow, ecol), line_text = target_token
 
-    # Split source into lines to calculate positions
-    lines = source_code.split("\n")
+    # Split source into lines preserving newline characters
+    lines = source_code.splitlines(keepends=True)
 
     # Calculate absolute character position of start and end
-    start_pos = sum(len(lines[i]) + 1 for i in range(srow - 1)) + scol
-    end_pos = sum(len(lines[i]) + 1 for i in range(erow - 1)) + ecol
+    start_pos = sum(len(lines[i]) for i in range(srow - 1)) + scol
+    end_pos = sum(len(lines[i]) for i in range(erow - 1)) + ecol
 
     # Replace the token
     result = source_code[:start_pos] + replacement + source_code[end_pos:]
